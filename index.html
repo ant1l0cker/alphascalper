@@ -47,6 +47,7 @@ footer p{max-width:1000px;margin:0 auto}
 <style>
 dialog.as-box{width:min(460px,calc(100vw - 32px));max-height:90vh;overflow:auto;padding:26px;border:1px solid var(--line);border-top:4px solid var(--green);border-radius:4px;background:var(--bg);color:var(--text);font:inherit}
 dialog.as-box::backdrop{background:rgba(0,0,0,.75)}
+.as-box [hidden]{display:none!important}
 .as-box h2{margin:0 0 8px;font-size:24px}
 .as-box h3{margin:24px 0 8px;font-size:16px;border-top:1px solid var(--line);padding-top:16px}
 .as-box p{margin:0 0 14px;color:var(--muted)}
@@ -186,7 +187,7 @@ requestAnimationFrame(draw)}
     <button class="btn" type="submit">Verify code</button>
   </form>
   <p class="as-msg" id="asBuyMsg" role="status"></p>
-  <a class="btn" id="asDownload" hidden>Download EA (.ex5)</a>
+  <button type="button" class="btn" id="asDownload" hidden>Download EA (.ex5)</button>
 </dialog>
 
 <!-- Admin dashboard (opens with Ctrl + Alt + A) -->
@@ -247,7 +248,26 @@ document.querySelectorAll('.as-box [data-close]').forEach(function(b){
 });
 
 // ---------- buyer ----------
-var buy=$('asBuy'),fileUrl=null;
+var buy=$('asBuy'),eaFile=null;
+
+// Clears any verified download so a code is needed again
+function resetBuy(){
+  eaFile=null;
+  $('asDownload').hidden=true;$('asRedeem').hidden=false;
+  $('asCodeIn').value='';say('asBuyMsg','');
+}
+buy.addEventListener('close',resetBuy);
+
+// One download per verified code
+$('asDownload').addEventListener('click',function(){
+  if(!eaFile)return;
+  var url=URL.createObjectURL(eaFile.blob),a=document.createElement('a');
+  a.href=url;a.download=eaFile.name;
+  eaFile=null;this.hidden=true;
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(url)},60000);
+  say('asBuyMsg','Download started. This code has now been used.');
+});
 document.querySelectorAll('a.btn[href="#buy"]').forEach(function(a){
   a.addEventListener('click',function(e){e.preventDefault();if(!buy.open)buy.showModal()});
 });
@@ -258,11 +278,11 @@ $('asRedeem').addEventListener('submit',function(e){
     var j=await rpc('ascalp_redeem',{p_code:$('asCodeIn').value.trim().toUpperCase()});
     var bin=atob(j.data.replace(/\s/g,'')),bytes=new Uint8Array(bin.length);
     for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
-    if(fileUrl)URL.revokeObjectURL(fileUrl);
-    fileUrl=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
-    var d=$('asDownload');d.href=fileUrl;d.download=j.name;d.hidden=false;
+    if(!buy.open)return;
+    eaFile={name:j.name,blob:new Blob([bytes],{type:'application/octet-stream'})};
+    $('asDownload').hidden=false;
     e.target.hidden=true;
-    return 'Code accepted. Download your EA now, before leaving or refreshing this page.';
+    return 'Code accepted. You can download once. Do not close this box before saving the file.';
   });
 });
 
