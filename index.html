@@ -44,6 +44,23 @@ footer{background:var(--nav);border-top:1px solid var(--line);padding:28px 24px;
 footer p{max-width:1000px;margin:0 auto}
 @media (max-width:820px){nav .l a:not(:first-child),nav .r a:not(.si){display:none}.planet{opacity:.55}.hero{padding:48px 22px}.btn.ghost{margin:12px 0 0}}
 </style>
+<style>
+dialog.as-box{width:min(460px,calc(100vw - 32px));max-height:90vh;overflow:auto;padding:26px;border:1px solid var(--line);border-top:4px solid var(--green);border-radius:4px;background:var(--bg);color:var(--text);font:inherit}
+dialog.as-box::backdrop{background:rgba(0,0,0,.75)}
+.as-box h2{margin:0 0 8px;font-size:24px}
+.as-box h3{margin:24px 0 8px;font-size:16px;border-top:1px solid var(--line);padding-top:16px}
+.as-box p{margin:0 0 14px;color:var(--muted)}
+.as-box input{width:100%;padding:12px;margin:0 0 12px;font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--muted);border-radius:2px}
+.as-box .btn{border:0;cursor:pointer;font-family:inherit}
+.as-box .btn:disabled{opacity:.5;cursor:default}
+.as-box .as-x{position:absolute;top:8px;right:12px;background:none;border:0;color:var(--muted);font-size:26px;cursor:pointer}
+.as-box .as-msg{min-height:1.5em;margin:12px 0 0;color:var(--text);font-weight:700}
+#asCodeIn{text-transform:uppercase;letter-spacing:8px;text-align:center;font-size:24px}
+#asCode{font:700 38px/1.2 monospace;letter-spacing:10px;text-align:center;padding:14px 0;margin:0 0 12px;border:2px dashed var(--green);user-select:all}
+.as-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
+.as-row code{font-size:16px;letter-spacing:2px}
+.as-row button{background:none;border:1px solid var(--muted);color:var(--text);cursor:pointer;border-radius:2px}
+</style>
 </head>
 <body>
 <nav>
@@ -156,6 +173,181 @@ gl.uniform1f(uL,1.71-(reduce?0:t*0.045));gl.uniform1f(uC,reduce?0:t*0.0006);
 gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
 if(!reduce)requestAnimationFrame(draw)}
 requestAnimationFrame(draw)}
+})();
+</script>
+
+<!-- Buyer dashboard -->
+<dialog class="as-box" id="asBuy" aria-labelledby="asBuyTitle">
+  <button type="button" class="as-x" data-close aria-label="Close">&times;</button>
+  <h2 id="asBuyTitle">Your download</h2>
+  <p>Enter the 6-letter access code you received from the seller.</p>
+  <form id="asRedeem">
+    <input id="asCodeIn" maxlength="6" pattern="[A-Za-z]{6}" required autocomplete="off" spellcheck="false" aria-label="Access code">
+    <button class="btn" type="submit">Verify code</button>
+  </form>
+  <p class="as-msg" id="asBuyMsg" role="status"></p>
+  <a class="btn" id="asDownload" hidden>Download EA (.ex5)</a>
+</dialog>
+
+<!-- Admin dashboard (opens with Ctrl + Alt + A) -->
+<dialog class="as-box" id="asAdmin" aria-labelledby="asAdminTitle">
+  <button type="button" class="as-x" data-close aria-label="Close">&times;</button>
+  <h2 id="asAdminTitle">Admin</h2>
+  <form id="asLogin">
+    <input id="asPass" type="password" required autocomplete="off" placeholder="Password" aria-label="Password">
+    <button class="btn" type="submit">Log in</button>
+  </form>
+  <div id="asPanel" hidden>
+    <p>Send this code to the buyer. It works once and expires after 7 days.</p>
+    <div id="asCode">------</div>
+    <button type="button" class="btn" id="asNew">Generate new code</button>
+    <button type="button" class="btn" id="asCopy">Copy code</button>
+    <h3>EA file</h3>
+    <p id="asFileInfo"></p>
+    <input id="asFile" type="file" accept=".ex5" aria-label="EA file">
+    <button type="button" class="btn" id="asUpload">Upload EA</button>
+    <h3>Recent codes</h3>
+    <div id="asList"></div>
+    <h3><button type="button" class="btn" id="asOut">Log out</button></h3>
+  </div>
+  <p class="as-msg" id="asAdminMsg" role="status"></p>
+</dialog>
+
+<script>
+(function(){
+// ===== PASTE YOUR SUPABASE DETAILS HERE =====
+var SUPABASE_URL='https://sscewkcogtjdzeaerfpf.supabase.co';
+var SUPABASE_KEY='sb_publishable_ari_yt9pQSWIvcuDMlPw3A_ht7EbgKI';
+// ============================================
+
+function $(id){return document.getElementById(id)}
+function say(id,text){$(id).textContent=text}
+
+async function rpc(name,args){
+  if(SUPABASE_URL.indexOf('YOUR-PROJECT')>-1)throw new Error('Supabase URL and key are not set in the HTML.');
+  var h={'Content-Type':'application/json',apikey:SUPABASE_KEY};
+  if(SUPABASE_KEY.indexOf('eyJ')===0)h.Authorization='Bearer '+SUPABASE_KEY;
+  var r=await fetch(SUPABASE_URL.replace(/\/+$/,'')+'/rest/v1/rpc/'+name,{method:'POST',headers:h,body:JSON.stringify(args)});
+  var j=await r.json().catch(function(){return null});
+  if(!r.ok||!j)throw new Error((j&&j.message)||'Server error ('+r.status+').');
+  if(!j.ok)throw new Error(j.error);
+  return j;
+}
+
+// Runs an action with the button disabled and shows any error
+async function run(btn,msgId,fn){
+  if(btn.disabled)return;
+  btn.disabled=true;say(msgId,'Please wait...');
+  try{say(msgId,await fn()||'')}catch(e){say(msgId,e.message)}
+  btn.disabled=false;
+}
+
+document.querySelectorAll('.as-box [data-close]').forEach(function(b){
+  b.addEventListener('click',function(){b.closest('dialog').close()});
+});
+
+// ---------- buyer ----------
+var buy=$('asBuy'),fileUrl=null;
+document.querySelectorAll('a.btn[href="#buy"]').forEach(function(a){
+  a.addEventListener('click',function(e){e.preventDefault();if(!buy.open)buy.showModal()});
+});
+
+$('asRedeem').addEventListener('submit',function(e){
+  e.preventDefault();
+  run(e.target.querySelector('button'),'asBuyMsg',async function(){
+    var j=await rpc('ascalp_redeem',{p_code:$('asCodeIn').value.trim().toUpperCase()});
+    var bin=atob(j.data.replace(/\s/g,'')),bytes=new Uint8Array(bin.length);
+    for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+    if(fileUrl)URL.revokeObjectURL(fileUrl);
+    fileUrl=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+    var d=$('asDownload');d.href=fileUrl;d.download=j.name;d.hidden=false;
+    e.target.hidden=true;
+    return 'Code accepted. Download your EA now, before leaving or refreshing this page.';
+  });
+});
+
+// ---------- admin ----------
+var admin=$('asAdmin'),token=null;
+
+document.addEventListener('keydown',function(e){
+  if(e.ctrlKey&&e.altKey&&e.code==='KeyA'){
+    e.preventDefault();
+    if(buy.open)buy.close();
+    if(!admin.open){admin.showModal();$('asPass').focus()}
+  }
+});
+
+function logout(){
+  if(token)rpc('ascalp_admin_logout',{p_token:token}).catch(function(){});
+  token=null;
+  $('asPanel').hidden=true;$('asLogin').hidden=false;
+  $('asPass').value='';$('asFile').value='';$('asCode').textContent='------';
+  $('asList').textContent='';say('asAdminMsg','');
+}
+admin.addEventListener('close',logout);
+$('asOut').addEventListener('click',function(){admin.close()});
+
+async function newCode(){
+  var j=await rpc('ascalp_admin_new_code',{p_token:token});
+  $('asCode').textContent=j.code;
+}
+
+async function refresh(){
+  var j=await rpc('ascalp_admin_overview',{p_token:token});
+  say('asFileInfo',j.file?'Current file: '+j.file.name+' ('+Math.ceil(j.file.size/1024)+' KB)':'No file uploaded yet. Buyers cannot download until you upload one.');
+  var list=$('asList');list.textContent='';
+  j.codes.forEach(function(c){
+    var row=document.createElement('div');row.className='as-row';
+    var code=document.createElement('code');code.textContent=c.code;
+    var st=document.createElement('span');st.textContent=c.status+' - '+new Date(c.created_at).toLocaleString();
+    row.append(code,st);
+    if(c.status==='active'){
+      var b=document.createElement('button');b.type='button';b.textContent='Revoke';
+      b.addEventListener('click',function(){
+        run(b,'asAdminMsg',async function(){await rpc('ascalp_admin_revoke',{p_token:token,p_code:c.code});await refresh();return 'Code revoked.'});
+      });
+      row.append(b);
+    }
+    list.append(row);
+  });
+}
+
+$('asLogin').addEventListener('submit',function(e){
+  e.preventDefault();
+  run(e.target.querySelector('button'),'asAdminMsg',async function(){
+    var j=await rpc('ascalp_admin_login',{p_password:$('asPass').value});
+    $('asPass').value='';
+    if(!admin.open){rpc('ascalp_admin_logout',{p_token:j.token}).catch(function(){});return}
+    token=j.token;
+    $('asLogin').hidden=true;$('asPanel').hidden=false;
+    await newCode();await refresh();
+  });
+});
+
+$('asNew').addEventListener('click',function(){
+  run(this,'asAdminMsg',async function(){await newCode();await refresh();return 'New code generated.'});
+});
+
+$('asCopy').addEventListener('click',function(){
+  run(this,'asAdminMsg',async function(){
+    try{await navigator.clipboard.writeText($('asCode').textContent)}
+    catch(e){return 'Copy failed. Select the code and copy it manually.'}
+    return 'Code copied.';
+  });
+});
+
+$('asUpload').addEventListener('click',function(){
+  run(this,'asAdminMsg',async function(){
+    var f=$('asFile').files[0];
+    if(!f)return 'Choose your .ex5 file first.';
+    if(!/\.ex5$/i.test(f.name))return 'Only .ex5 files are allowed.';
+    if(f.size>5242880)return 'File is larger than 5 MB.';
+    var b64=await new Promise(function(ok,no){var r=new FileReader();r.onload=function(){ok(r.result.split(',')[1]||'')};r.onerror=function(){no(new Error('Could not read the file.'))};r.readAsDataURL(f)});
+    await rpc('ascalp_admin_upload',{p_token:token,p_name:f.name,p_base64:b64});
+    $('asFile').value='';await refresh();
+    return 'EA uploaded.';
+  });
+});
 })();
 </script>
 </body>
